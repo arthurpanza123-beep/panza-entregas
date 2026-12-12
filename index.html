@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <title>PANZA Entregas</title>
+  <link rel="icon" type="image/svg+xml" href="./studio-icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./entregas.css?v=1" />
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.29.10/babel.min.js"></script>
+</head>
+<body>
+  <div id="root"></div>
+  <script src="./production-planning.js?v=1"></script>
+  <script type="text/babel">
+    const { useState, useEffect, useRef, useCallback } = React;
+    const planning = ProductionPlanning;
+    const SYNC_API = "https://central-videos-sync-panza.regalpony129.chatgpt.site/api";
+    const SESSION_KEY = "panza_entregas_session";
+    const CACHE_DB = "panza_entregas_cache";
+    const FRESH_DELIVERY_MS = 2 * 24 * 60 * 60 * 1000;
+    const QUERY = new URLSearchParams(location.search);
+    const PRESELECT = QUERY.get("nome") || "";
+
+    function localDateKey(date = new Date()) {
+      return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
+    }
+    function parseDateKey(value) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value || "")) return null;
+      const [y, m, d] = value.split("-").map(Number);
+      const date = new Date(y, m - 1, d, 12);
+      return localDateKey(date) === value ? date : null;
+    }
+    function getWeekMonday(d) {
+      const date = new Date(d);
+      const day = date.getDay();
+      const diff = day === 0 ? -6 : 1 - day;
+      date.setDate(date.getDate() + diff);
+      date.setHours(0, 0, 0, 0);
+      return date;
+    }
+    function getWeekOffsetFromDate(dateStr) {
+      if (!dateStr || typeof dateStr !== "string") return 0;
+      const parts = dateStr.split("-").map(Number);
+      if (parts.length < 3 || isNaN(parts[0])) return 0;
+      const targetDate = new Date(parts[0], parts[1] - 1, parts[2], 0, 0, 0, 0);
+      const videoMonday = getWeekMonday(targetDate);
+      const currentMonday = getWeekMonday(new Date());
+      return Math.round((videoMonday.getTime() - currentMonday.getTime()) / (7 * 24 * 60 * 60 * 1000));
+    }
+    function getVideoScheduledDate(video) {
+      if (!video) return new Date().toISOString().slice(0, 10);
+      if (video.scheduledDate) return video.scheduledDate;
+      if (video.posted && video.postedAt) {
+        const d = new Date(video.postedAt);
+        return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
+      }
+      if (video.productionWeek) return "";
+      const currentMonday = getWeekMonday(new Date());
+      const targetMonday = new Date(currentMonday);
+      targetMonday.setDate(currentMonday.getDate() + (Number(video.weekOffset) || 0) * 7);
+      const targetWeekday = typeof video.weekday === "number" ? video.weekday : 4;
+      const dayOffset = targetWeekday === 0 ? 6 : targetWeekday - 1;
+      const targetDate = new Date(targetMonday);
+      targetDate.setDate(targetMonday.getDate() + dayOffset);
+      return [targetDate.getFullYear(), String(targetDate.getMonth() + 1).padStart(2, "0"), String(targetDate.getDate()).padStart(2, "0")].join("-");
+    }
+    function shortDate(value) {
+      return parseDateKey(value)?.toLocaleDateString("pt-BR", {day:"2-digit", month:"2-digit"}) || value || "";
+    }
+    function projectCoverIndex(video) {
+      return video?.thumbs?.[video.coverThumb] ? video.coverThumb : video?.thumbs?.findIndex(Boolean);
+    }
+    function projectCover(video) {
+      const index = projectCoverIndex(video);
+      return video?.thumbs?.[index] || video?.thumbs?.find(Boolean) || "";
+    }
+    function deliveryIsComplete(item) {
+      return ["review", "approved"].includes(item?.status);
+    }
+    function deliveryIsFresh(log, item, now = Date.now()) {
+      if (item?.status !== "review") return false;
+      const at = log?.completedAt || item?.completedAt;
+      return !!at && now - at < FRESH_DELIVERY_MS;
+    }
+    function deliveryIsRecent(log, item, now = Date.now()) {
+      if (item?.status === "approved") {
+        const at = log?.approvedAt || item?.approvedAt;
+        return !!at && now - at < FRESH_DELIVERY_MS;
+      }
+      return deliveryIsFresh(log, item, now);
+    }
+    function deliveryAgeLabel(log, item, now = Date.now()) {
+      if (item?.status === "approved") return "Conferido";
+      if (item?.status === "adjust") return "Ajuste pedido";
+      if (item?.status === "pending") return "Pendente";
+      const at = log?.completedAt || item?.completedAt;
+      if (!at) return "Entregue";
+      const days = Math.floor((now - at) / 86400000);
+      if (days <= 0) return "Entregue hoje";
+      if (days === 1) return "Entregue ontem";
+      return `Entregue há ${days} dias`;
+    }
+    function materialsFor(video, taskId, editor) {
+      return (video?.materials || []).filter(material =>
+        (!taskId || material.taskId === taskId) && (!editor || material.editor === editor));
+    }
+    function formatFileSize(bytes) {
+      if (!bytes) return "";
+      if (bytes < 1024 * 1024) return Math.max(1, Math.round(bytes / 1024)) + " KB";
+      return (bytes / 1024 / 1024).toFixed(1).replace(".", ",") + " MB";
+    }
+    function deliveryLink(value) {
+      try {
+        const url = new URL(value);
+        return ["https:", "http:"].includes(url.protocol) ? url.href : "";
+      } catch { return ""; }
+    }
+    function EditorName({name}) {
+      const tone = planning.team.find(editor => editor.name === name)?.tone || "neutral";
+      return <strong className={"editor-name " + tone}>{name}</strong>;
+    }
+    function editorQueue(videos) {
+      return videos.filter(video => video.channel !== "jota").flatMap(video => planning.deliveryRows(video).map(item => ({
+        video, item, log: video.deliveryReviews?.[item.id] || {}
+      })));
+    }
+    function applyChange(videos, videoId, item, changes, by) {
+      return videos.map(video => {
+        if (video.id !== videoId) return video;
+        const old = video.deliveryReviews?.[item.id] || {};
+        const next = {...old, ...item, ...changes};
+        const events = [...(old.events || [])];
+        if (changes.status && changes.status !== old.status) {
+          events.push({status:changes.status, at:Date.now(), by});
+        }
+        return {...video, deliveryReviews:{...video.deliveryReviews, [item.id]:{...next, events:events.slice(-20)}}};
+      });
+    }
+
+    let cachePromise;
+    function openCache() {
+      if (!cachePromise) cachePromise = new Promise((resolve, reject) => {
+        const request = indexedDB.open(CACHE_DB, 1);
+        request.onupgradeneeded = () => request.result.createObjectStore("state");
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      }).catch(error => {
+        cachePromise = null;
+        throw error;
+      });
+      return cachePromise;
+    }
+    async function readCache() {
+      try {
+        const db = await openCache();
+        return await new Promise((resolve, reject) => {
+          const transaction = db.transaction("state", "readonly");
+          const request = transaction.objectStore("state").get("data");
+          request.onsuccess = () => resolve(request.result || null);
+          request.onerror = () => reject(request.error);
+        });
+      } catch { return null; }
+    }
+    async function writeCache(data) {
+      try {
+        const db = await openCache();
+        await new Promise((resolve, reject) => {
+          const transaction = db.transaction("state", "readwrite");
+          transaction.objectStore("state").put(data, "data");
+          transaction.oncomplete = () => resolve();
+          transaction.onerror = () => reject(transaction.error);
+        });
+      } catch {}
+    }
+
+    function useEditorSession() {
+      const [session, setSession] = useState(() => {
+        try {
+          const saved = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+          const account = saved && planning.access?.[saved.name];
+          if (saved?.name && account && !account.admin && saved.expiresAt > Date.now()) return saved;
+        } catch {}
+        return null;
+      });
+      useEffect(() => {
+        try {
+          if (session) localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+          else localStorage.removeItem(SESSION_KEY);
+        } catch {}
+      }, [session]);
+      function login(name, pin) {
+        const account = planning.access?.[name];
+        if (!account || account.admin) throw new Error("Escolha seu nome na lista.");
+        if (String(pin || "").trim() !== account.pin) throw new Error("PIN incorreto. Confira com o Arthur.");
+        setSession({name, expiresAt:Date.now() + 30 * 86400000});
+      }
+      return {session, setSession, login};
+    }
+
+    function App() {
+      const [videos, setVideos] = useState([]);
+      const [etag, setEtag] = useState("");
+      const [status, setStatus] = useState("loading");
+      const [loaded, setLoaded] = useState(false);
+      const [notice, setNotice] = useState("");
+      const [loginName, setLoginName] = useState(() => {
+        const account = planning.access?.[PRESELECT];
+        return account && !account.admin ? PRESELECT : "";
+      });
+      const [pin, setPin] = useState("");
+      const [loginError, setLoginError] = useState("");
+      const [reading, setReading] = useState(null);
+      const [playing, setPlaying] = useState(null);
+      const {session, setSession, login} = useEditorSession();
+      const etagRef = useRef("");
+      const videosRef = useRef([]);
+      const noticeTimer = useRef(null);
+      videosRef.current = videos;
+
+      function flash(message) {
+        setNotice(message);
+        clearTimeout(noticeTimer.current);
+        noticeTimer.current = setTimeout(() => setNotice(""), 5000);
+      }
+      const syncLabel = () => {
+        if (status === "loading") return "Carregando";
+        if (status === "saving") return "Salvando";
+        if (status === "syncing") return "Atualizando";
+        if (status === "offline") return "Sem conexão";
+        return "Sincronizado";
+      };
+
+      useEffect(() => {
+        (async () => {
+          const cached = await readCache();
+          if (cached?.videos) {
+            setVideos(cached.videos);
+            setEtag(cached.etag || "");
+            etagRef.current = cached.etag || "";
+          }
+          try {
+            const response = await fetch(SYNC_API + "/videos", {
+              cache: "no-store",
+              headers: cached?.etag ? {"If-None-Match": cached.etag} : {}
+            });
+            if (response.status === 304) {
+              setStatus("synced");
+            } else if (response.ok) {
+              const data = await response.json();
+              const list = Array.isArray(data.videos) ? data.videos : [];
+              const tag = response.headers.get("ETag") || "";
+              setVideos(list);
+              setEtag(tag);
+              etagRef.current = tag;
+              writeCache({videos:list, etag:tag});
+              setStatus("synced");
+            } else {
+              throw new Error("HTTP " + response.status);
+            }
+          } catch {
+            setStatus(cached ? "offline" : "error");
+          } finally {
+            setLoaded(true);
+          }
+        })();
+      }, []);
+
+      const refresh = useCallback(async () => {
+        if (document.visibilityState === "hidden" || status === "saving") return;
+        try {
+          const response = await fetch(SYNC_API + "/videos", {
+            cache: "no-store",
+            headers: etagRef.current ? {"If-None-Match": etagRef.current} : {}
+          });
+          if (response.status === 304) { setStatus("synced"); return; }
+          if (!response.ok) throw new Error("HTTP " + response.status);
+          const data = await response.json();
+          const list = Array.isArray(data.videos) ? data.videos : [];
+          const tag = response.headers.get("ETag") || "";
+          setVideos(list);
+          setEtag(tag);
+          etagRef.current = tag;
+          writeCache({videos:list, etag:tag});
+          setStatus("synced");
+        } catch {
+          setStatus("offline");
+        }
+      }, [status]);
+
+      useEffect(() => {
+        const timer = setInterval(refresh, 30000);
+        window.addEventListener("focus", refresh);
+        document.addEventListener("visibilitychange", refresh);
+        return () => {
+          clearInterval(timer);
+          window.removeEventListener("focus", refresh);
+          document.removeEventListener("visibilitychange", refresh);
+          clearTimeout(noticeTimer.current);
+        };
+      }, [refresh]);
+
+      async function updateDelivery(videoId, item, changes, by) {
+        if (status === "saving") return;
+        setStatus("saving");
+        const before = videosRef.current;
+        setVideos(applyChange(before, videoId, item, changes, by));
+        try {
+          for (let attempt = 0; attempt < 4; attempt++) {
+            const current = await fetch(SYNC_API + "/videos", {
+              cache: "no-store",
+              headers: etagRef.current ? {"If-None-Match": etagRef.current} : {}
+            });
+            let remote, remoteEtag;
+            if (current.status === 304) {
+              remote = applyChange(before, videoId, item, changes, by);
+              remoteEtag = etagRef.current;
+            } else if (current.ok) {
+              const data = await current.json();
+              remote = Array.isArray(data.videos) ? data.videos : [];
+              remoteEtag = current.headers.get("ETag") || "";
+            } else {
+              throw new Error("Não foi possível ler a central.");
+            }
+            const next = applyChange(remote, videoId, item, changes, by);
+            const sessionResponse = await fetch(SYNC_API + "/session", {method:"POST"});
+            if (!sessionResponse.ok) throw new Error("Não foi possível iniciar a gravação.");
+            const {token} = await sessionResponse.json();
+            const response = await fetch(SYNC_API + "/videos", {
+              method: "PUT",
+              headers: {
+                "Content-Type": "application/json",
+                "Authorization": "Bearer " + token,
+                "If-Match": remoteEtag
+              },
+              body: JSON.stringify({videos: next})
+            });
+            if (response.status === 412 || response.status === 401) continue;
+            if (response.status === 413) throw new Error("A central está no limite de 12 MB. Avise o Arthur para remover materiais antigos.");
+            if (!response.ok) throw new Error("A central recusou a gravação (HTTP " + response.status + ").");
+            const newEtag = response.headers.get("ETag") || remoteEtag;
+            setVideos(next);
+            setEtag(newEtag);
+            etagRef.current = newEtag;
+            writeCache({videos:next, etag:newEtag});
+            setStatus("synced");
+            flash(changes.status === "review" ? "Entrega registrada." : "Entrega cancelada.");
+            return true;
+          }
+          throw new Error("A central foi atualizada em outro aparelho. Tente novamente.");
+        } catch (problem) {
+          setVideos(before);
+          setStatus("offline");
+          flash(problem.message || "Não foi possível gravar na central.");
+          return false;
+        }
+      }
+
+      function submitLogin(event) {
+        event.preventDefault();
+        try {
+          login(loginName, pin);
+          setLoginError("");
+          setPin("");
+        } catch (problem) {
+          setLoginError(problem.message);
+        }
+      }
+
+      const accessNames = Object.entries(planning.access || {})
+        .filter(([, account]) => !account.admin)
+        .map(([name]) => name)
+        .sort((a, b) => a.localeCompare(b, "pt-BR"));
+
+      if (!session) {
+        return <div className="portal-shell">
+          <header className="portal-top">
+            <span className="portal-brand">PANZA <b>ENTREGAS</b></span>
+            <span className="portal-sync" data-state={status}><i aria-hidden="true"></i>{syncLabel()}</span>
+          </header>
+          <main className="portal-main portal-login-page">
+            <section className="portal-login-card">
+              <p className="portal-kicker">Área do editor</p>
+              <h1>Entregas</h1>
+              <p className="portal-login-text">Escolha seu nome e digite o PIN para ver suas tarefas.</p>
+              <form onSubmit={submitLogin}>
+                <label>Quem é você?
+                  <select value={loginName} onChange={event => setLoginName(event.currentTarget.value)}>
+                    <option value="">Escolha seu nome</option>
+                    {accessNames.map(editor => <option key={editor} value={editor}>{editor}</option>)}
+                  </select>
+                </label>
+                <label>PIN
+                  <input type="password" inputMode="numeric" autoComplete="current-password" maxLength={8} value={pin} onChange={event => setPin(event.currentTarget.value)} placeholder="••••" />
+                </label>
+                <button type="submit" className="portal-login-submit">Entrar</button>
+                {loginError && <p className="portal-error" role="alert">{loginError}</p>}
+                <small>Primeiro acesso? Peça o PIN ao Arthur.</small>
+              </form>
+            </section>
+          </main>
+        </div>;
+      }
+
+      if (!loaded) {
+        return <div className="portal-shell">
+          <header className="portal-top">
+            <span className="portal-brand">PANZA <b>ENTREGAS</b></span>
+            <div className="portal-top-actions">
+              <span className="portal-sync" data-state={status}><i aria-hidden="true"></i>{syncLabel()}</span>
+              <button type="button" className="portal-exit" onClick={() => setSession(null)}>Sair</button>
+            </div>
+          </header>
+          <main className="portal-main">
+            <div className="portal-loading"><div><strong>Carregando suas entregas…</strong><span>Aguarde alguns segundos.</span></div></div>
+          </main>
+        </div>;
+      }
+
+      const scoped = editorQueue(videos).filter(({item}) => item.editor === session.name);
+      const grouped = new Map();
+      for (const {video,item,log} of scoped) {
+        const posting = parseDateKey(getVideoScheduledDate(video));
+        if (posting) posting.setDate(posting.getDate() - 1);
+        const deadline = posting ? localDateKey(posting) : "";
+        if (!grouped.has(video.id)) grouped.set(video.id, {video, deadline, items:[]});
+        grouped.get(video.id).items.push({item, log});
+      }
+      const projects = [...grouped.values()].map(project => ({
+        ...project,
+        items: project.items.filter(({item, log}) => {
+          if (project.video.posted) return false;
+          if (!deliveryIsComplete(item)) return true;
+          if (item.status === "review") return true;
+          return deliveryIsRecent(log, item, Date.now());
+        })
+      })).filter(project => project.items.length)
+        .sort((a,b) => (a.deadline || "9999").localeCompare(b.deadline || "9999"));
+      const taskCount = projects.reduce((sum, project) => sum + project.items.length, 0);
+      const pendingCount = scoped.filter(({video,item}) => !video.posted && !deliveryIsComplete(item)).length;
+      const date = new Intl.DateTimeFormat("pt-BR", {dateStyle:"short", timeStyle:"short", timeZone:"America/Sao_Paulo"});
+      const today = localDateKey();
+
+      return <div className="portal-shell">
+        <header className="portal-top">
+          <span className="portal-brand">PANZA <b>ENTREGAS</b></span>
+          <div className="portal-top-actions">
+            <span className="portal-sync" data-state={status}><i aria-hidden="true"></i>{syncLabel()}</span>
+            <button type="button" className="portal-exit" onClick={() => setSession(null)}>Sair</button>
+          </div>
+        </header>
+        {notice && <div className="portal-notice" role="status">{notice}</div>}
+        <main className="portal-main">
+          <header className="portal-hero">
+            <p className="portal-kicker">Área do editor</p>
+            <h1>Suas entregas</h1>
+            <p className="portal-identity">{session.name} · {pendingCount} pendente(s)</p>
+          </header>
+
+          <div className="portal-section-head">
+            <h2>{taskCount ? "Próximas entregas" : "Tudo em dia"}</h2>
+            <span>{taskCount} tarefa(s)</span>
+          </div>
+
+          {status === "error" && <p className="portal-empty">Não foi possível carregar a central. <button type="button" className="portal-retry" onClick={() => location.reload()}>Tentar de novo</button></p>}
+          {!projects.length && status !== "error" && <p className="portal-empty">Nenhuma tarefa pendente agora. Quando o Arthur enviar um novo projeto, ele aparece aqui.</p>}
+
+          <div className="portal-cards">
+            {projects.map(({video,deadline,items}) => {
+              const allItems = grouped.get(video.id)?.items || items;
+              const done = allItems.filter(({item}) => deliveryIsComplete(item)).length;
+              const pct = allItems.length ? Math.round(done / allItems.length * 100) : 0;
+              const full = pct >= 100;
+              const half = pct >= 50 && !full;
+              const cover = projectCover(video);
+              const days = deadline ? Math.round((Date.parse(deadline) - Date.parse(today)) / 86400000) : null;
+              return <article className="portal-card" data-progress={full ? "full" : half ? "half" : "start"} key={video.id}>
+                <div className="portal-card-top">
+                  <div className="portal-cover">{cover ? <img src={cover} alt="" /> : <span aria-hidden="true">▶</span>}</div>
+                  <div className="portal-card-title">
+                    <h2>{video.titles?.find(Boolean) || "Projeto sem título"}</h2>
+                    <p>{items.map(({item}) => item.task).join(" · ")}</p>
+                    <span className={"portal-pct " + (full ? "full" : half ? "half" : "")}>{pct}%</span>
+                  </div>
+                </div>
+
+                <div className="portal-deadline">
+                  <div><span>Postagem prevista</span><strong>{shortDate(getVideoScheduledDate(video)) || "A definir"}</strong></div>
+                  <div><span>Entregar até</span><strong>{deadline ? shortDate(deadline) : "A definir"}</strong></div>
+                  {days != null && <b data-overdue={days < 0}>{days === 0 ? "Vence hoje" : days === 1 ? "Falta 1 dia" : days > 1 ? `Faltam ${days} dias` : `Em atraso há ${Math.abs(days)} dia(s)`}</b>}
+                </div>
+
+                {items.map(({item,log}) => {
+                  const complete = deliveryIsComplete(item);
+                  const fresh = deliveryIsFresh(log, item, Date.now());
+                  const materials = materialsFor(video, item.id, item.editor);
+                  const pdf = [...materials].reverse().find(material => material.kind === "pdf");
+                  const audio = [...materials].reverse().find(material => material.kind === "audio");
+                  const audioLink = [...materials].reverse().find(material => material.kind === "link" &&
+                    (/áudio|audio|narra/i.test(material.name || "") || /\.(mp3|m4a|wav|ogg|opus)(\?|$)/i.test(material.url || "")));
+                  const extraLinks = materials.filter(material => material.kind === "link" && material !== audioLink);
+                  return <div className={"portal-task" + (fresh ? " is-fresh" : "")} key={item.id}>
+                    <div className="portal-task-head">
+                      <span><EditorName name={item.editor} /> · {item.task}{item.share != null && item.share < 100 ? ` · ${item.share}%` : ""}</span>
+                      <span className={"portal-status " + (complete ? (item.status === "approved" ? "approved" : "done") : "")}>
+                        {item.status === "approved" ? "Conferido" : complete ? "Entregue" : item.status === "adjust" ? "Ajuste pedido" : "A fazer"}
+                      </span>
+                    </div>
+                    {complete && <p className="portal-task-note">{log.completedAt ? `${deliveryAgeLabel(log, item, Date.now())} · ${date.format(log.completedAt)}` : "Entrega registrada."}</p>}
+
+                    <div className="portal-assets">
+                      {audio ? (audio.data
+                        ? <button type="button" className="portal-asset" aria-pressed={playing === audio.id} onClick={() => setPlaying(playing === audio.id ? null : audio.id)}>
+                            <span className="portal-asset-icon">▶</span><span>Áudio</span>
+                          </button>
+                        : <a className="portal-asset" href={audio.url} target="_blank" rel="noreferrer">
+                            <span className="portal-asset-icon">▶</span><span>Áudio</span>
+                          </a>)
+                        : audioLink
+                          ? <a className="portal-asset" href={audioLink.url} target="_blank" rel="noreferrer">
+                              <span className="portal-asset-icon">▶</span><span>Áudio</span>
+                            </a>
+                          : <span className="portal-asset is-empty"><span className="portal-asset-icon">▶</span><span>Ainda não enviado</span></span>}
+                      {pdf ? (pdf.data
+                        ? <button type="button" className="portal-asset" onClick={() => setReading({videoId:video.id, material:pdf})}>
+                            <span className="portal-asset-icon">PDF</span><span>Roteiro</span>
+                          </button>
+                        : <a className="portal-asset" href={pdf.url} target="_blank" rel="noreferrer">
+                            <span className="portal-asset-icon">PDF</span><span>Roteiro</span>
+                          </a>)
+                        : <span className="portal-asset is-empty"><span className="portal-asset-icon">PDF</span><span>Ainda não enviado</span></span>}
+                    </div>
+                    {playing === audio?.id && audio?.data && <div className="portal-audio-row">
+                      <audio className="portal-audio" controls autoPlay src={audio.data} />
+                      <a href={audio.data} download={audio.name || "audio"}>Baixar</a>
+                    </div>}
+                    {extraLinks.length > 0 && <div className="portal-links">
+                      {extraLinks.map(material => <a key={material.id} href={material.url} target="_blank" rel="noreferrer">{material.name || "Material extra"}</a>)}
+                    </div>}
+
+                    {item.status === "approved"
+                      ? <button type="button" className="portal-deliver is-approved" disabled>Conferido ✓</button>
+                      : complete
+                        ? <button type="button" className="portal-deliver is-cancel" disabled={status === "saving"} onClick={() => updateDelivery(video.id, item, {status:"pending", completedAt:null, completedBy:"", cancelledAt:Date.now(), cancelledBy:session.name, approvedAt:null, approvedBy:""}, session.name)}>{status === "saving" ? "Salvando..." : "Cancelar entrega"}</button>
+                        : <button type="button" className="portal-deliver" disabled={status === "saving"} onClick={() => updateDelivery(video.id, item, {status:"review", completedAt:Date.now(), completedBy:session.name, cancelledAt:null, approvedAt:null, approvedBy:""}, session.name)}>{status === "saving" ? "Salvando..." : "Entregue"}</button>}
+                  </div>;
+                })}
+              </article>;
+            })}
+          </div>
+        </main>
+
+        {reading && <div className="portal-reader" role="dialog" aria-modal="true">
+          <div className="portal-reader-head">
+            <span>{reading.material.name || "Roteiro"}</span>
+            <div className="portal-reader-actions">
+              <a href={reading.material.data} download={reading.material.name || "roteiro.pdf"}>Baixar PDF</a>
+              <button type="button" onClick={() => setReading(null)}>Fechar</button>
+            </div>
+          </div>
+          <iframe title={reading.material.name || "Roteiro"} src={reading.material.data + "#page=1&zoom=page-fit"} />
+        </div>}
+      </div>;
+    }
+
+    ReactDOM.render(<App />, document.getElementById("root"));
+  </script>
+</body>
+</html>
