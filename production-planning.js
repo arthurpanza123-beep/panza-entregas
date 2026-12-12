@@ -33,7 +33,7 @@
     ["nando", "Nando por semana"], ["duda", "Duda por semana"],
     ["gabriel", "Gabriel por semana"], ["renan", "Renan por semana"], ["luiz", "Luiz por semana"]
   ];
-  // Acesso da área de entregas. "Arthur" é o administrador (vê tudo e confere).
+  // Acesso da área de entregas (somente editores).
   // Troque os PINs aqui quando a equipe definir os definitivos.
   const access = {
     "Nando": {pin:"1001"},
