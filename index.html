@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./entregas.css?v=2" />
+  <link rel="stylesheet" href="./entregas.css?v=3" />
   <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
   <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
   <script src="https://unpkg.com/@babel/standalone@7.29.10/babel.min.js"></script>
@@ -564,8 +564,15 @@
                   const audios = materials.filter(material => material.kind === "audio");
                   const extraLinks = materials.filter(material => material.kind === "link");
                   const linkKey = video.id + ":" + item.id;
+                  const twoParts = planning.kindFor(video) === "falso9" && item.role === "edition";
                   const savedDelivery = deliveryLink(item.deliveryUrl);
+                  const savedParts = item.deliveryUrls && typeof item.deliveryUrls === "object" ? item.deliveryUrls : null;
                   const deliveryDraft = deliveryLinks[linkKey] ?? item.deliveryUrl ?? "";
+                  const arthurDraft = deliveryLinks[linkKey + ":arthur"] ?? item.deliveryUrls?.arthur ?? "";
+                  const joaoDraft = deliveryLinks[linkKey + ":joao"] ?? item.deliveryUrls?.joao ?? "";
+                  const linkReady = twoParts
+                    ? !!deliveryLink(arthurDraft) && !!deliveryLink(joaoDraft)
+                    : !!deliveryLink(deliveryDraft);
                   return <div className={"portal-task" + (fresh ? " is-fresh" : "")} key={item.id}>
                     <div className="portal-task-head">
                       <span><EditorName name={item.editor} /> · {item.task}{item.share != null && item.share < 100 ? ` · ${item.share}%` : ""}</span>
@@ -604,28 +611,49 @@
                     </div>}
 
                     {complete
-                      ? (savedDelivery
-                          ? <a className="portal-delivery-link is-saved" href={savedDelivery} target="_blank" rel="noreferrer">Abrir entrega no Drive ↗</a>
-                          : <p className="portal-delivery-link is-empty">Entrega sem link.</p>)
+                      ? (savedParts && (deliveryLink(savedParts.arthur) || deliveryLink(savedParts.joao))
+                          ? <div className="portal-delivery-saved">
+                              {deliveryLink(savedParts.arthur) && <a className="portal-delivery-link is-saved" href={deliveryLink(savedParts.arthur)} target="_blank" rel="noreferrer">Arthur · Abrir entrega no Drive ↗</a>}
+                              {deliveryLink(savedParts.joao) && <a className="portal-delivery-link is-saved" href={deliveryLink(savedParts.joao)} target="_blank" rel="noreferrer">João · Abrir entrega no Drive ↗</a>}
+                            </div>
+                          : savedDelivery
+                            ? <a className="portal-delivery-link is-saved" href={savedDelivery} target="_blank" rel="noreferrer">Abrir entrega no Drive ↗</a>
+                            : <p className="portal-delivery-link is-empty">Entrega sem link.</p>)
                       : <div className="portal-delivery-link">
-                          <label>Link da entrega no Google Drive
+                          {twoParts ? <>
+                            <label>Link da entrega — Arthur
+                              <input type="url" placeholder="https://drive.google.com/..." value={arthurDraft} onChange={event => {
+                                const value = event.currentTarget.value;
+                                setDeliveryLinks(prev => ({...prev, [linkKey + ":arthur"]: value}));
+                              }} />
+                            </label>
+                            <label>Link da entrega — João
+                              <input type="url" placeholder="https://drive.google.com/..." value={joaoDraft} onChange={event => {
+                                const value = event.currentTarget.value;
+                                setDeliveryLinks(prev => ({...prev, [linkKey + ":joao"]: value}));
+                              }} />
+                            </label>
+                          </> : <label>Link da entrega no Google Drive
                             <input type="url" placeholder="https://drive.google.com/..." value={deliveryDraft} onChange={event => {
                               const value = event.currentTarget.value;
                               setDeliveryLinks(prev => ({...prev, [linkKey]: value}));
                             }} />
-                          </label>
+                          </label>}
+                          {!linkReady && <p className="portal-delivery-hint">Cole {twoParts ? "os dois links" : "o link"} para liberar a entrega.</p>}
                         </div>}
 
                     {item.status === "approved"
                       ? <button type="button" className="portal-deliver is-approved" disabled>Conferido ✓</button>
                       : complete
                         ? <button type="button" className="portal-deliver is-cancel" disabled={status === "saving"} onClick={() => { playSound("delete"); updateDelivery(video.id, item, {status:"pending", completedAt:null, completedBy:"", cancelledAt:Date.now(), cancelledBy:session.name, approvedAt:null, approvedBy:""}, session.name); }}>{status === "saving" ? "Salvando..." : "Cancelar entrega"}</button>
-                        : <button type="button" className="portal-deliver" disabled={status === "saving"} onClick={() => {
-                            const link = (deliveryLinks[linkKey] ?? item.deliveryUrl ?? "").trim();
-                            if (!deliveryLink(link)) { flash("Cole o link da sua entrega no Google Drive antes de entregar."); return; }
+                        : <button type="button" className="portal-deliver" disabled={!linkReady || status === "saving"} onClick={() => {
+                            if (!linkReady) { flash(twoParts ? "Cole os dois links da sua entrega no Google Drive." : "Cole o link da sua entrega no Google Drive."); return; }
                             playSound("celebration");
-                            updateDelivery(video.id, item, {status:"review", completedAt:Date.now(), completedBy:session.name, cancelledAt:null, approvedAt:null, approvedBy:"", deliveryUrl:link}, session.name);
-                          }}>{status === "saving" ? "Salvando..." : "Entregue"}</button>}
+                            const changes = {status:"review", completedAt:Date.now(), completedBy:session.name, cancelledAt:null, approvedAt:null, approvedBy:""};
+                            if (twoParts) changes.deliveryUrls = {arthur: deliveryLink(arthurDraft), joao: deliveryLink(joaoDraft)};
+                            else changes.deliveryUrl = deliveryLink(deliveryDraft);
+                            updateDelivery(video.id, item, changes, session.name);
+                          }}>{status === "saving" ? "Salvando..." : linkReady ? "Entregue" : twoParts ? "Faltam os 2 links" : "Falta o link"}</button>}
                   </div>;
                 })}
               </article>;

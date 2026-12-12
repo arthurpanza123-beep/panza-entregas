@@ -283,3 +283,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   font-size:12px; font-weight:800; text-decoration:none;
 }
 .portal-delivery-link.is-empty { margin:0; color:#8a95aa; font-size:11px; }
+
+.portal-delivery-saved { display:grid; gap:6px; }
+.portal-delivery-hint { margin:0; color:#8a6a1f; font-size:10px; font-weight:700; }
+.portal-deliver:disabled { opacity:.55; cursor:not-allowed; }
