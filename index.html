@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex,nofollow" />
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <title>PANZA Entregas</title>
   <link rel="icon" type="image/svg+xml" href="./studio-icon.svg" />
@@ -16,7 +17,7 @@
 </head>
 <body>
   <div id="root"></div>
-  <script src="./production-planning.js?v=1"></script>
+  <script src="./production-planning.js?v=2"></script>
   <script type="text/babel">
     const { useState, useEffect, useRef, useCallback } = React;
     const planning = ProductionPlanning;
@@ -266,6 +267,7 @@
       const {session, setSession, login} = useEditorSession();
       const etagRef = useRef("");
       const videosRef = useRef([]);
+      const savingRef = useRef(false);
       const noticeTimer = useRef(null);
       videosRef.current = videos;
 
@@ -340,7 +342,7 @@
       }, [status]);
 
       useEffect(() => {
-        const timer = setInterval(refresh, 30000);
+        const timer = setInterval(refresh, 15000);
         window.addEventListener("focus", refresh);
         document.addEventListener("visibilitychange", refresh);
         return () => {
@@ -352,7 +354,8 @@
       }, [refresh]);
 
       async function updateDelivery(videoId, item, changes, by) {
-        if (status === "saving") return;
+        if (savingRef.current || status === "saving") return;
+        savingRef.current = true;
         setStatus("saving");
         const before = videosRef.current;
         setVideos(applyChange(before, videoId, item, changes, by));
@@ -403,7 +406,10 @@
           setVideos(before);
           setStatus("offline");
           flash(problem.message || "Não foi possível gravar na central.");
+          refresh();
           return false;
+        } finally {
+          savingRef.current = false;
         }
       }
 
