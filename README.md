@@ -12,5 +12,8 @@ a entrega. O painel de produção recebe a atualização automaticamente.
   - Gabriel: 1003
   - Luiz: 1004
   - Renan: 1005
-- O editor pode cancelar a entrega enquanto ela aguarda conferência.
+- O editor pode cancelar a entrega enquanto achar necessário.
+- A entrega entra direto no painel como **Concluída**; não existe etapa de conferência.
+- Sons: comemoração ao clicar **Entregue**, som de cancelamento ao desfazer e um som
+  curto ao entrar.
 - Nada neste site leva ao painel administrativo.
