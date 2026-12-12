@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./entregas.css?v=1" />
+  <link rel="stylesheet" href="./entregas.css?v=2" />
   <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
   <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
   <script src="https://unpkg.com/@babel/standalone@7.29.10/babel.min.js"></script>
@@ -269,6 +269,7 @@
       const [loginError, setLoginError] = useState("");
       const [reading, setReading] = useState(null);
       const [playing, setPlaying] = useState(null);
+      const [deliveryLinks, setDeliveryLinks] = useState({});
       const {session, setSession, login} = useEditorSession();
       const etagRef = useRef("");
       const videosRef = useRef([]);
@@ -562,6 +563,9 @@
                   const pdfs = materials.filter(material => material.kind === "pdf");
                   const audios = materials.filter(material => material.kind === "audio");
                   const extraLinks = materials.filter(material => material.kind === "link");
+                  const linkKey = video.id + ":" + item.id;
+                  const savedDelivery = deliveryLink(item.deliveryUrl);
+                  const deliveryDraft = deliveryLinks[linkKey] ?? item.deliveryUrl ?? "";
                   return <div className={"portal-task" + (fresh ? " is-fresh" : "")} key={item.id}>
                     <div className="portal-task-head">
                       <span><EditorName name={item.editor} /> · {item.task}{item.share != null && item.share < 100 ? ` · ${item.share}%` : ""}</span>
@@ -599,11 +603,26 @@
                       {extraLinks.map(material => <a key={material.id} href={material.url} target="_blank" rel="noreferrer">{material.name || "Material extra"}</a>)}
                     </div>}
 
+                    {complete
+                      ? (savedDelivery
+                          ? <a className="portal-delivery-link is-saved" href={savedDelivery} target="_blank" rel="noreferrer">Abrir entrega no Drive ↗</a>
+                          : <p className="portal-delivery-link is-empty">Entrega sem link.</p>)
+                      : <div className="portal-delivery-link">
+                          <label>Link da entrega no Google Drive
+                            <input type="url" placeholder="https://drive.google.com/..." value={deliveryDraft} onChange={event => setDeliveryLinks(prev => ({...prev, [linkKey]: event.currentTarget.value}))} />
+                          </label>
+                        </div>}
+
                     {item.status === "approved"
                       ? <button type="button" className="portal-deliver is-approved" disabled>Conferido ✓</button>
                       : complete
                         ? <button type="button" className="portal-deliver is-cancel" disabled={status === "saving"} onClick={() => { playSound("delete"); updateDelivery(video.id, item, {status:"pending", completedAt:null, completedBy:"", cancelledAt:Date.now(), cancelledBy:session.name, approvedAt:null, approvedBy:""}, session.name); }}>{status === "saving" ? "Salvando..." : "Cancelar entrega"}</button>
-                        : <button type="button" className="portal-deliver" disabled={status === "saving"} onClick={() => { playSound("celebration"); updateDelivery(video.id, item, {status:"review", completedAt:Date.now(), completedBy:session.name, cancelledAt:null, approvedAt:null, approvedBy:""}, session.name); }}>{status === "saving" ? "Salvando..." : "Entregue"}</button>}
+                        : <button type="button" className="portal-deliver" disabled={status === "saving"} onClick={() => {
+                            const link = (deliveryLinks[linkKey] ?? item.deliveryUrl ?? "").trim();
+                            if (!deliveryLink(link)) { flash("Cole o link da sua entrega no Google Drive antes de entregar."); return; }
+                            playSound("celebration");
+                            updateDelivery(video.id, item, {status:"review", completedAt:Date.now(), completedBy:session.name, cancelledAt:null, approvedAt:null, approvedBy:"", deliveryUrl:link}, session.name);
+                          }}>{status === "saving" ? "Salvando..." : "Entregue"}</button>}
                   </div>;
                 })}
               </article>;

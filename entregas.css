@@ -270,3 +270,16 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   font-weight: 700;
   text-align: center;
 }
+
+.portal-delivery-link { display:grid; gap:4px; }
+.portal-delivery-link label { display:grid; gap:4px; color:#4b5a7a; font-size:10px; font-weight:800; }
+.portal-delivery-link input {
+  width:100%; min-height:40px; padding:8px 10px; border:1px solid #ccd7ea; border-radius:9px;
+  background:#fff; color:var(--ink); font:600 12px inherit;
+}
+.portal-delivery-link.is-saved {
+  display:flex; align-items:center; justify-content:center; min-height:44px;
+  border:1px solid #b7e8cc; border-radius:10px; background:#e9f9f0; color:#0f6b3c;
+  font-size:12px; font-weight:800; text-decoration:none;
+}
+.portal-delivery-link.is-empty { margin:0; color:#8a95aa; font-size:11px; }
