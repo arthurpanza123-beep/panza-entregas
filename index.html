@@ -143,6 +143,52 @@
       });
     }
 
+    function playSound(type = "click") {
+      try {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) return;
+        const ctx = new AudioContextClass();
+        const play = () => {
+          const now = ctx.currentTime + 0.02;
+          const beep = (frequency, at, duration, volume, wave = "sine", endFrequency = null) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = wave;
+            osc.frequency.setValueAtTime(frequency, at);
+            if (endFrequency) osc.frequency.exponentialRampToValueAtTime(endFrequency, at + duration);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            gain.gain.setValueAtTime(0.0001, at);
+            gain.gain.exponentialRampToValueAtTime(volume, at + 0.015);
+            gain.gain.exponentialRampToValueAtTime(0.0001, at + duration);
+            osc.start(at);
+            osc.stop(at + duration + 0.03);
+          };
+          if (type === "celebration") {
+            [523.25, 659.25, 783.99, 1046.50].forEach((frequency, index) =>
+              beep(frequency, now + index * 0.085, 0.28, 0.08, "triangle"));
+            setTimeout(() => ctx.close().catch(() => {}), 900);
+            return;
+          }
+          if (type === "success") {
+            beep(523.25, now, 0.22, 0.1, "sine");
+            beep(659.25, now + 0.07, 0.24, 0.1, "sine");
+            setTimeout(() => ctx.close().catch(() => {}), 500);
+            return;
+          }
+          if (type === "delete") {
+            beep(240, now, 0.12, 0.09, "sine", 80);
+            setTimeout(() => ctx.close().catch(() => {}), 300);
+            return;
+          }
+          beep(640, now, 0.05, 0.07, "sine", 220);
+          setTimeout(() => ctx.close().catch(() => {}), 200);
+        };
+        if (ctx.state === "suspended") ctx.resume().then(play).catch(() => {});
+        else play();
+      } catch (e) {}
+    }
+
     let cachePromise;
     function openCache() {
       if (!cachePromise) cachePromise = new Promise((resolve, reject) => {
@@ -367,6 +413,7 @@
           login(loginName, pin);
           setLoginError("");
           setPin("");
+          playSound("success");
         } catch (problem) {
           setLoginError(problem.message);
         }
@@ -546,8 +593,8 @@
                     {item.status === "approved"
                       ? <button type="button" className="portal-deliver is-approved" disabled>Conferido ✓</button>
                       : complete
-                        ? <button type="button" className="portal-deliver is-cancel" disabled={status === "saving"} onClick={() => updateDelivery(video.id, item, {status:"pending", completedAt:null, completedBy:"", cancelledAt:Date.now(), cancelledBy:session.name, approvedAt:null, approvedBy:""}, session.name)}>{status === "saving" ? "Salvando..." : "Cancelar entrega"}</button>
-                        : <button type="button" className="portal-deliver" disabled={status === "saving"} onClick={() => updateDelivery(video.id, item, {status:"review", completedAt:Date.now(), completedBy:session.name, cancelledAt:null, approvedAt:null, approvedBy:""}, session.name)}>{status === "saving" ? "Salvando..." : "Entregue"}</button>}
+                        ? <button type="button" className="portal-deliver is-cancel" disabled={status === "saving"} onClick={() => { playSound("delete"); updateDelivery(video.id, item, {status:"pending", completedAt:null, completedBy:"", cancelledAt:Date.now(), cancelledBy:session.name, approvedAt:null, approvedBy:""}, session.name); }}>{status === "saving" ? "Salvando..." : "Cancelar entrega"}</button>
+                        : <button type="button" className="portal-deliver" disabled={status === "saving"} onClick={() => { playSound("celebration"); updateDelivery(video.id, item, {status:"review", completedAt:Date.now(), completedBy:session.name, cancelledAt:null, approvedAt:null, approvedBy:""}, session.name); }}>{status === "saving" ? "Salvando..." : "Entregue"}</button>}
                   </div>;
                 })}
               </article>;
