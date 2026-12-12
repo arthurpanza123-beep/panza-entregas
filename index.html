@@ -609,7 +609,10 @@
                           : <p className="portal-delivery-link is-empty">Entrega sem link.</p>)
                       : <div className="portal-delivery-link">
                           <label>Link da entrega no Google Drive
-                            <input type="url" placeholder="https://drive.google.com/..." value={deliveryDraft} onChange={event => setDeliveryLinks(prev => ({...prev, [linkKey]: event.currentTarget.value}))} />
+                            <input type="url" placeholder="https://drive.google.com/..." value={deliveryDraft} onChange={event => {
+                              const value = event.currentTarget.value;
+                              setDeliveryLinks(prev => ({...prev, [linkKey]: value}));
+                            }} />
                           </label>
                         </div>}
 
