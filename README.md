@@ -5,6 +5,12 @@ próprias tarefas, baixa o PDF da parte, ouve/baixa o áudio de referência e ma
 a entrega. O painel de produção recebe a atualização automaticamente.
 
 - Site: https://arthurpanza123-beep.github.io/panza-entregas/
-- Dados: mesma nuvem da produção (somente o necessário para as entregas)
 - Login: Duda, Gabriel, Luiz, Nando e Renan
-- PINs: definidos em `production-planning.js` → `access`
+- PINs iniciais (em `production-planning.js` → `access`):
+  - Nando: 1001
+  - Duda: 1002
+  - Gabriel: 1003
+  - Luiz: 1004
+  - Renan: 1005
+- O editor pode cancelar a entrega enquanto ela aguarda conferência.
+- Nada neste site leva ao painel administrativo.
