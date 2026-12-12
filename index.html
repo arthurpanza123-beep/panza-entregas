@@ -17,7 +17,7 @@
 </head>
 <body>
   <div id="root"></div>
-  <script src="./production-planning.js?v=3"></script>
+  <script src="./production-planning.js?v=4"></script>
   <script type="text/babel">
     const { useState, useEffect, useRef, useCallback } = React;
     const planning = ProductionPlanning;
@@ -479,8 +479,10 @@
       const grouped = new Map();
       for (const {video,item,log} of scoped) {
         const posting = parseDateKey(getVideoScheduledDate(video));
+        const template = planning.projectByKey.get(video.planKey);
+        const explicitDeadline = video.deliveryDeadline || template?.deliveryDate || "";
         if (posting) posting.setDate(posting.getDate() - 1);
-        const deadline = posting ? localDateKey(posting) : "";
+        const deadline = explicitDeadline || (posting ? localDateKey(posting) : "");
         if (!grouped.has(video.id)) grouped.set(video.id, {video, deadline, items:[]});
         grouped.get(video.id).items.push({item, log});
       }
