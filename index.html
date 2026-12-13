@@ -574,7 +574,7 @@
                   const linkReady = twoParts
                     ? !!deliveryLink(arthurDraft) && !!deliveryLink(joaoDraft)
                     : !!deliveryLink(deliveryDraft);
-                  const activePart = parts[linkKey] || (deliveryLink(arthurDraft) && !deliveryLink(joaoDraft) ? "joao" : "arthur");
+                  const activePart = parts[linkKey] || "arthur";
                   const setPart = part => setParts(prev => ({...prev, [linkKey]: part}));
                   const partMaterials = part => materials.filter(material => !material.part || material.part === part);
                   const renderAssets = list => list.map(material => (
