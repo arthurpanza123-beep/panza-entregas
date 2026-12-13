@@ -287,3 +287,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .portal-delivery-saved { display:grid; gap:6px; }
 .portal-delivery-hint { margin:0; color:#8a6a1f; font-size:10px; font-weight:700; }
 .portal-deliver:disabled { opacity:.55; cursor:not-allowed; }
+
+.portal-asset-wrap { display:grid; gap:3px; min-width:0; }
+.portal-asset-note { color:#b42318; font-size:9.5px; font-weight:700; line-height:1.3; }
