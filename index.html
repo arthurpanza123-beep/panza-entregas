@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./entregas.css?v=4" />
+  <link rel="stylesheet" href="./entregas.css?v=5" />
   <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
   <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
   <script src="https://unpkg.com/@babel/standalone@7.29.10/babel.min.js"></script>
@@ -270,6 +270,7 @@
       const [reading, setReading] = useState(null);
       const [playing, setPlaying] = useState(null);
       const [deliveryLinks, setDeliveryLinks] = useState({});
+      const [parts, setParts] = useState({});
       const {session, setSession, login} = useEditorSession();
       const etagRef = useRef("");
       const videosRef = useRef([]);
@@ -573,6 +574,26 @@
                   const linkReady = twoParts
                     ? !!deliveryLink(arthurDraft) && !!deliveryLink(joaoDraft)
                     : !!deliveryLink(deliveryDraft);
+                  const activePart = parts[linkKey] || (deliveryLink(arthurDraft) && !deliveryLink(joaoDraft) ? "joao" : "arthur");
+                  const setPart = part => setParts(prev => ({...prev, [linkKey]: part}));
+                  const partMaterials = part => materials.filter(material => !material.part || material.part === part);
+                  const renderAssets = list => list.map(material => (
+                    <div className="portal-asset-wrap" key={material.id}>
+                      {material.data
+                        ? material.kind === "audio"
+                          ? <button type="button" className="portal-asset" aria-pressed={playing === material.id} onClick={() => setPlaying(playing === material.id ? null : material.id)}>
+                              <span className="portal-asset-icon">▶</span><span>{assetLabel(material, "Áudio")}</span>
+                            </button>
+                          : <button type="button" className="portal-asset" onClick={() => setReading({videoId:video.id, material})}>
+                              <span className="portal-asset-icon">PDF</span><span>{assetLabel(material, "PDF")}</span>
+                            </button>
+                        : <a className="portal-asset" href={material.url} target="_blank" rel="noreferrer">
+                            <span className="portal-asset-icon">{material.kind === "audio" ? "▶" : "PDF"}</span><span>{assetLabel(material, material.kind === "audio" ? "Abrir áudio" : "Abrir PDF")}</span>
+                          </a>}
+                      {material.note && <span className="portal-asset-note">⚠ {material.note}</span>}
+                    </div>
+                  ));
+                  const emptyAsset = (icon,label) => <span className="portal-asset is-empty"><span className="portal-asset-icon">{icon}</span><span>{label}</span></span>;
                   return <div className={"portal-task" + (fresh ? " is-fresh" : "")} key={item.id}>
                     <div className="portal-task-head">
                       <span><EditorName name={item.editor} /> · {item.task}{item.share != null && item.share < 100 ? ` · ${item.share}%` : ""}</span>
@@ -582,41 +603,39 @@
                     </div>
                     {complete && <p className="portal-task-note">{log.completedAt ? `${deliveryAgeLabel(log, item, Date.now())} · ${date.format(log.completedAt)}` : "Entrega registrada."}</p>}
 
-                    <div className="portal-assets">
-                      {audios.length ? audios.map(audio => (
-                        <div className="portal-asset-wrap" key={audio.id}>
-                          {audio.data
-                            ? <button type="button" className="portal-asset" aria-pressed={playing === audio.id} onClick={() => setPlaying(playing === audio.id ? null : audio.id)}>
-                                <span className="portal-asset-icon">▶</span><span>{assetLabel(audio, "Áudio")}</span>
-                              </button>
-                            : <a className="portal-asset" href={audio.url} target="_blank" rel="noreferrer">
-                                <span className="portal-asset-icon">▶</span><span>{assetLabel(audio, "Abrir áudio")}</span>
-                              </a>}
-                          {audio.note && <span className="portal-asset-note">⚠ {audio.note}</span>}
+                    {twoParts && !complete ? <div className="portal-parts">
+                      <div className="portal-part-tabs" role="tablist" aria-label="Partes da entrega">
+                        {[["arthur","Arthur"],["joao","João"]].map(([part,label]) => {
+                          const ready = part === "arthur" ? !!deliveryLink(arthurDraft) : !!deliveryLink(joaoDraft);
+                          return <button type="button" role="tab" key={part} aria-selected={activePart === part} className={"portal-part-tab" + (ready ? " is-ready" : "")} onClick={() => setPart(part)}>
+                            <span>{label}</span>{ready && <i aria-hidden="true">✓</i>}
+                          </button>;
+                        })}
+                      </div>
+                      <div className="portal-part-panel" role="tabpanel">
+                        <div className="portal-assets">
+                          {partMaterials(activePart).filter(material => material.kind === "audio").length
+                            ? renderAssets(partMaterials(activePart).filter(material => material.kind === "audio"))
+                            : emptyAsset("▶", "Áudio ainda não enviado")}
+                          {partMaterials(activePart).filter(material => material.kind === "pdf").length
+                            ? renderAssets(partMaterials(activePart).filter(material => material.kind === "pdf"))
+                            : emptyAsset("PDF", "Roteiro ainda não enviado")}
                         </div>
-                      )) : <span className="portal-asset is-empty"><span className="portal-asset-icon">▶</span><span>Ainda não enviado</span></span>}
-                      {pdfs.length ? pdfs.map(pdf => (
-                        <div className="portal-asset-wrap" key={pdf.id}>
-                          {pdf.data
-                            ? <button type="button" className="portal-asset" onClick={() => setReading({videoId:video.id, material:pdf})}>
-                                <span className="portal-asset-icon">PDF</span><span>{assetLabel(pdf, "PDF")}</span>
-                              </button>
-                            : <a className="portal-asset" href={pdf.url} target="_blank" rel="noreferrer">
-                                <span className="portal-asset-icon">PDF</span><span>{assetLabel(pdf, "Abrir PDF")}</span>
-                              </a>}
-                          {pdf.note && <span className="portal-asset-note">⚠ {pdf.note}</span>}
+                        {partMaterials(activePart).filter(material => material.kind === "link").length > 0 && <div className="portal-links">
+                          {partMaterials(activePart).filter(material => material.kind === "link").map(material => <a key={material.id} href={material.url} target="_blank" rel="noreferrer">{material.name || "Material extra"}</a>)}
+                        </div>}
+                        <div className="portal-delivery-link">
+                          <label>Link da entrega — {activePart === "arthur" ? "Arthur" : "João"}
+                            <input type="url" placeholder="https://drive.google.com/..." value={activePart === "arthur" ? arthurDraft : joaoDraft} onChange={event => {
+                              const value = event.currentTarget.value;
+                              const key = activePart === "arthur" ? ":arthur" : ":joao";
+                              setDeliveryLinks(prev => ({...prev, [linkKey + key]: value}));
+                            }} />
+                          </label>
                         </div>
-                      )) : <span className="portal-asset is-empty"><span className="portal-asset-icon">PDF</span><span>Ainda não enviado</span></span>}
-                    </div>
-                    {audios.filter(audio => audio.data && playing === audio.id).map(audio => <div className="portal-audio-row" key={audio.id}>
-                      <audio className="portal-audio" controls autoPlay src={audio.data} />
-                      <a href={audio.data} download={audio.name || "audio"}>Baixar</a>
-                    </div>)}
-                    {extraLinks.length > 0 && <div className="portal-links">
-                      {extraLinks.map(material => <a key={material.id} href={material.url} target="_blank" rel="noreferrer">{material.name || "Material extra"}</a>)}
-                    </div>}
-
-                    {complete
+                      </div>
+                      {!linkReady && <p className="portal-delivery-hint">Cole os dois links para liberar a entrega.</p>}
+                    </div> : complete
                       ? (savedParts && (deliveryLink(savedParts.arthur) || deliveryLink(savedParts.joao))
                           ? <div className="portal-delivery-saved">
                               {deliveryLink(savedParts.arthur) && <a className="portal-delivery-link is-saved" href={deliveryLink(savedParts.arthur)} target="_blank" rel="noreferrer">Arthur · Abrir entrega no Drive ↗</a>}
@@ -625,28 +644,29 @@
                           : savedDelivery
                             ? <a className="portal-delivery-link is-saved" href={savedDelivery} target="_blank" rel="noreferrer">Abrir entrega no Drive ↗</a>
                             : <p className="portal-delivery-link is-empty">Entrega sem link.</p>)
-                      : <div className="portal-delivery-link">
-                          {twoParts ? <>
-                            <label>Link da entrega — Arthur
-                              <input type="url" placeholder="https://drive.google.com/..." value={arthurDraft} onChange={event => {
+                      : <>
+                          <div className="portal-assets">
+                            {audios.length ? renderAssets(audios) : emptyAsset("▶","Ainda não enviado")}
+                            {pdfs.length ? renderAssets(pdfs) : emptyAsset("PDF","Ainda não enviado")}
+                          </div>
+                          {extraLinks.length > 0 && <div className="portal-links">
+                            {extraLinks.map(material => <a key={material.id} href={material.url} target="_blank" rel="noreferrer">{material.name || "Material extra"}</a>)}
+                          </div>}
+                          <div className="portal-delivery-link">
+                            <label>Link da entrega no Google Drive
+                              <input type="url" placeholder="https://drive.google.com/..." value={deliveryDraft} onChange={event => {
                                 const value = event.currentTarget.value;
-                                setDeliveryLinks(prev => ({...prev, [linkKey + ":arthur"]: value}));
+                                setDeliveryLinks(prev => ({...prev, [linkKey]: value}));
                               }} />
                             </label>
-                            <label>Link da entrega — João
-                              <input type="url" placeholder="https://drive.google.com/..." value={joaoDraft} onChange={event => {
-                                const value = event.currentTarget.value;
-                                setDeliveryLinks(prev => ({...prev, [linkKey + ":joao"]: value}));
-                              }} />
-                            </label>
-                          </> : <label>Link da entrega no Google Drive
-                            <input type="url" placeholder="https://drive.google.com/..." value={deliveryDraft} onChange={event => {
-                              const value = event.currentTarget.value;
-                              setDeliveryLinks(prev => ({...prev, [linkKey]: value}));
-                            }} />
-                          </label>}
-                          {!linkReady && <p className="portal-delivery-hint">Cole {twoParts ? "os dois links" : "o link"} para liberar a entrega.</p>}
-                        </div>}
+                            {!linkReady && <p className="portal-delivery-hint">Cole o link para liberar a entrega.</p>}
+                          </div>
+                        </>}
+
+                    {audios.filter(audio => audio.data && playing === audio.id).map(audio => <div className="portal-audio-row" key={audio.id}>
+                      <audio className="portal-audio" controls autoPlay src={audio.data} />
+                      <a href={audio.data} download={audio.name || "audio"}>Baixar</a>
+                    </div>)}
 
                     {item.status === "approved"
                       ? <button type="button" className="portal-deliver is-approved" disabled>Conferido ✓</button>

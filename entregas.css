@@ -204,6 +204,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .portal-audio-row a { flex: none; color: #3b50a8; font-size: 11px; font-weight: 800; }
 .portal-links { display: flex; flex-wrap: wrap; gap: 6px; }
 .portal-links a { padding: 6px 9px; border: 1px solid #d8e1f2; border-radius: 8px; color: #3b50a8; font-size: 11px; font-weight: 700; text-decoration: none; }
+.portal-parts { display: grid; gap: 8px; }
+.portal-part-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 10px; background: #edf1f8; }
+.portal-part-tab { flex: 1; display: flex; align-items: center; justify-content: center; gap: 5px; border: 0; border-radius: 8px; background: transparent; color: #5b6883; font: inherit; font-size: 10.5px; font-weight: 800; padding: 7px 8px; cursor: pointer; }
+.portal-part-tab[aria-selected="true"] { background: #fff; color: #1c2b4a; box-shadow: 0 1px 3px rgba(24,39,75,.14); }
+.portal-part-tab.is-ready { color: #1f7a4d; }
+.portal-part-tab i { font-style: normal; font-size: 10px; line-height: 1; }
+.portal-part-panel { display: grid; gap: 8px; }
 .portal-deliver {
   width: 100%;
   min-height: 52px;
