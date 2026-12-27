@@ -131,8 +131,14 @@
       const tone = planning.team.find(editor => editor.name === name)?.tone || "neutral";
       return <strong className={"editor-name " + tone}>{name}</strong>;
     }
+    // Lote temporário. Use null para voltar à fila completa sem alterar os projetos.
+    const releasedProjects = new Set([
+      "v-plan-2026-12-18-historia-capita",
+      "v-plan-2026-12-18-historia-wilson"
+    ]);
     function editorQueue(videos) {
-      return videos.filter(video => video.channel !== "jota").flatMap(video => planning.deliveryRows(video).map(item => ({
+      return videos.filter(video => video.channel !== "jota" &&
+        (!releasedProjects || releasedProjects.has(video.id))).flatMap(video => planning.deliveryRows(video).map(item => ({
         video, item, log: video.deliveryReviews?.[item.id] || {}
       })));
     }
