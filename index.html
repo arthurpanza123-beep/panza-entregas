@@ -137,11 +137,18 @@
       "v-plan-2026-12-18-historia-wilson",
       "v-022b6ac9-5107-4780-a3e5-641ca8c5b22c"
     ]);
+    function taskReleased(video, item) {
+      // Zé x Wilson entra por tarefa, sem liberar a edição do especial.
+      if (video.id === "v-18dddc8d-e784-4c5d-9cda-8eb9cce0d564") {
+        return !video.trashed && !video.agendaArchived && item.id === "Intro:Luiz" && item.editor === "Luiz";
+      }
+      return !releasedProjects || releasedProjects.has(video.id);
+    }
     function editorQueue(videos) {
-      return videos.filter(video => video.channel !== "jota" &&
-        (!releasedProjects || releasedProjects.has(video.id))).flatMap(video => planning.deliveryRows(video).map(item => ({
-        video, item, log: video.deliveryReviews?.[item.id] || {}
-      })));
+      return videos.filter(video => video.channel !== "jota").flatMap(video =>
+        planning.deliveryRows(video).filter(item => taskReleased(video, item)).map(item => ({
+          video, item, log: video.deliveryReviews?.[item.id] || {}
+        })));
     }
     function applyChange(videos, videoId, item, changes, by) {
       return videos.map(video => {
