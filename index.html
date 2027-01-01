@@ -138,6 +138,7 @@
       "v-022b6ac9-5107-4780-a3e5-641ca8c5b22c"
     ]);
     function taskReleased(video, item) {
+      if (item.releasedToEditor === item.editor && item.editor) return !video.trashed && !video.agendaArchived;
       // Zé x Wilson entra por tarefa, sem liberar a edição do especial.
       if (video.id === "v-18dddc8d-e784-4c5d-9cda-8eb9cce0d564") {
         return !video.trashed && !video.agendaArchived && item.id === "Intro:Luiz" && item.editor === "Luiz";
@@ -579,7 +580,7 @@
                   const audios = materials.filter(material => material.kind === "audio");
                   const extraLinks = materials.filter(material => material.kind === "link");
                   const linkKey = video.id + ":" + item.id;
-                  const twoParts = planning.kindFor(video) === "falso9" && item.role === "edition";
+                  const twoParts = planning.kindFor(video) === "falso9" && item.role === "edition" && !["arthur","joao"].includes(item.assignedPart);
                   const savedDelivery = deliveryLink(item.deliveryUrl);
                   const savedParts = item.deliveryUrls && typeof item.deliveryUrls === "object" ? item.deliveryUrls : null;
                   const deliveryDraft = deliveryLinks[linkKey] ?? item.deliveryUrl ?? "";
